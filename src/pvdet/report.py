@@ -10,7 +10,8 @@ import numpy as np
 COLORS = {"hotspot": (255, 255, 0), "przegrzany obszar": (0, 255, 255)}  # BGR
 
 
-def thumbnail(temp: np.ndarray, spots: list[dict], panels: list[tuple] = ()) -> str:
+def render(temp: np.ndarray, spots: list[dict], panels=()) -> np.ndarray:
+    """Obraz BGR (paleta inferno) z ramkami paneli i numerowanymi ramkami defektów."""
     lo, hi = np.percentile(temp, [1, 99.9])
     img = cv2.applyColorMap(np.clip((temp - lo) / (hi - lo) * 255, 0, 255).astype(np.uint8), cv2.COLORMAP_INFERNO)
     for x1, y1, x2, y2 in panels:
@@ -19,7 +20,11 @@ def thumbnail(temp: np.ndarray, spots: list[dict], panels: list[tuple] = ()) -> 
         x1, y1, x2, y2 = s["bbox"]
         cv2.rectangle(img, (x1 - 3, y1 - 3), (x2 + 3, y2 + 3), COLORS[s["type"]], 1)
         cv2.putText(img, str(n), (x1, max(y1 - 6, 10)), cv2.FONT_HERSHEY_SIMPLEX, 0.4, COLORS[s["type"]], 1)
-    return base64.b64encode(cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 85])[1]).decode()
+    return img
+
+
+def thumbnail(temp: np.ndarray, spots: list[dict], panels=()) -> str:
+    return base64.b64encode(cv2.imencode(".jpg", render(temp, spots, panels), [cv2.IMWRITE_JPEG_QUALITY, 85])[1]).decode()
 
 
 def write(path, frames: list[dict], n_analyzed: int, method: str) -> None:

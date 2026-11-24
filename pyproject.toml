@@ -11,10 +11,12 @@ dependencies = ["numpy", "opencv-python"]
 
 [project.optional-dependencies]
 dev = ["pytest"]
+gui = ["PySide6"]
 ml = ["torch", "ultralytics"]
 
 [project.scripts]
 pvdet = "pvdet.__main__:main"
+pvdet-gui = "pvdet.app:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
