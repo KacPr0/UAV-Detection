@@ -18,8 +18,30 @@ def detect(model, temp: np.ndarray, conf: float = 0.25) -> list[tuple[int, int, 
     boxes = [tuple(int(round(v)) for v in b) for b in model.predict(gray(temp), conf=conf, verbose=False)[0].boxes.xyxy.tolist()]
     if not boxes:
         return []
-    row_h = np.median([b[3] - b[1] for b in boxes])
-    return sorted(boxes, key=lambda b: (round(((b[1] + b[3]) / 2) / row_h), b[0]))  # wiersz, potem kolumna
+    return order(boxes)
+
+
+def order(boxes: list[tuple]) -> list[tuple]:
+    """Numeracja wierszami od góry, w wierszu od lewej. Wiersz = łańcuch sąsiadów w poziomie, którzy nachodzą
+    na siebie w pionie co najmniej w połowie — działa też dla lekko pochylonych rzędów."""
+    row = list(range(len(boxes)))
+
+    def find(i):
+        while row[i] != i:
+            row[i] = i = row[row[i]]
+        return i
+
+    for i, a in enumerate(boxes):
+        for j, b in enumerate(boxes[:i]):
+            v = min(a[3], b[3]) - max(a[1], b[1])
+            gap = max(a[0], b[0]) - min(a[2], b[2])
+            if v > 0.5 * min(a[3] - a[1], b[3] - b[1]) and gap < 0.5 * min(a[2] - a[0], b[2] - b[0]):
+                row[find(i)] = find(j)
+    rows = {}
+    for i, b in enumerate(boxes):
+        rows.setdefault(find(i), []).append(b)
+    by_y = sorted(rows.values(), key=lambda r: np.mean([(b[1] + b[3]) / 2 for b in r]))
+    return [b for r in by_y for b in sorted(r)]
 
 
 def assign(spots: list[dict], panels: list[tuple]) -> list[dict]:

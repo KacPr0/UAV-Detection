@@ -1,5 +1,5 @@
 # Dane i wyniki (duże pliki, poza gitem)
-data/
+/data
 runs/
 outputs/
 *.pt

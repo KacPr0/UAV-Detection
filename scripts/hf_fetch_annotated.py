@@ -7,10 +7,13 @@ Wznawialne: pliki o poprawnym rozmiarze są pomijane.
 """
 
 import concurrent.futures as cf
+import http.client
 import os
 import re
 import sys
 import threading
+import time
+import urllib.error
 import urllib.request
 import zipfile
 
@@ -29,8 +32,14 @@ class RangeFile:
 
     def _get(self, start, end, meta=False):
         req = urllib.request.Request(self.url, headers={"Range": f"bytes={start}-{end}"})
-        with urllib.request.urlopen(req, timeout=120) as r:
-            return r.headers["Content-Range"] if meta else r.read()
+        for attempt in range(8):
+            try:
+                with urllib.request.urlopen(req, timeout=120) as r:
+                    return r.headers["Content-Range"] if meta else r.read()
+            except (OSError, http.client.HTTPException) as e:  # 429 (limit zapytań Zenodo), 5xx, zerwane połączenie
+                if attempt == 7 or (isinstance(e, urllib.error.HTTPError) and e.code != 429 and e.code < 500):
+                    raise
+                time.sleep(int(getattr(e, "headers", None) and e.headers.get("Retry-After") or 30))
 
     def seekable(self):
         return True
