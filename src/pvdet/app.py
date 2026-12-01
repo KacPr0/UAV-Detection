@@ -11,13 +11,14 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDoubleSpinBo
                                QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QProgressBar, QPushButton, QSplitter,
                                QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
-from pvdet import report
+from pvdet import fusion, report
 from pvdet.pipeline import Analyzer, find_images
 
 REPO = Path(__file__).parents[2]
 METODY = [("YOLO – paleta (zalecane)", "runs/hotspot_paleta/weights/best.pt"),
           ("YOLO – temperatury", "runs/hotspot_y11n/weights/best.pt"),
-          ("Metoda bazowa", None)]
+          ("Metoda bazowa", None),
+          ("YOLO-OBB – klasy defektów (H20T)", "runs/vn_obb_r90/weights/best.pt")]
 PANELE = "runs/panele_y11n/weights/best.pt"
 
 
@@ -57,13 +58,15 @@ class Window(QMainWindow):
         self.results, self.n_done, self.method, self.t0, self.thread, self.worker = [], 0, "", 0.0, None, None
         self.pix = None
 
-        self.folder = QLineEdit(placeholderText="folder z kadrami *_R.JPG")
+        self.folder = QLineEdit(placeholderText="folder z kadrami *_R.JPG / *_T.JPG")
         self.metoda = QComboBox()
         self.metoda.addItems([m for m, _ in METODY])
         self.wagi = QLineEdit()
         self.prog_label = QLabel()
         self.prog = QDoubleSpinBox()
         self.prog.setDecimals(2)
+        self.rgb_cb = QCheckBox("Fuzja z RGB (gdy jest zdjęcie *_W.JPG)")
+        self.rgb_cb.setChecked(True)
         self.panele_cb = QCheckBox("Numeruj panele")
         self.panele = QLineEdit(str(REPO / PANELE))
         self.start, self.stop = QPushButton("Analizuj"), QPushButton("Przerwij")
@@ -88,7 +91,7 @@ class Window(QMainWindow):
                     row(QLabel("Metoda:"), self.metoda),
                     row(QLabel("Wagi:"), self.wagi, browse("…", lambda: self.pick_file(self.wagi))),
                     row(self.prog_label, self.prog),
-                    row(self.panele_cb), row(self.panele, browse("…", lambda: self.pick_file(self.panele))),
+                    row(self.rgb_cb), row(self.panele_cb), row(self.panele, browse("…", lambda: self.pick_file(self.panele))),
                     row(self.start, self.stop)):
             side.addLayout(lay)
         side.addWidget(self.bar)
@@ -105,10 +108,19 @@ class Window(QMainWindow):
         self.tabela = QTableWidget(0, 6)
         self.tabela.setHorizontalHeaderLabels(["#", "typ", "panel", "maks. °C", "nad tłem °C", "bbox (x1, y1, x2, y2)"])
         self.tabela.setEditTriggers(QTableWidget.NoEditTriggers)
+        self.crop = QLabel("Wycinek RGB")
+        self.crop.setAlignment(Qt.AlignCenter)
+        self.crop.setWordWrap(True)
+        self.crop.setMinimumWidth(320)
+        self.crop_pix = None
+        dol = QSplitter()
+        dol.addWidget(self.tabela)
+        dol.addWidget(self.crop)
+        dol.setStretchFactor(0, 1)
         right = QSplitter(Qt.Vertical)
         right.addWidget(self.preview)
-        right.addWidget(self.tabela)
-        right.setSizes([560, 200])
+        right.addWidget(dol)
+        right.setSizes([520, 240])
 
         root = QSplitter()
         root.addWidget(left)
@@ -122,6 +134,7 @@ class Window(QMainWindow):
         self.stop.clicked.connect(self.przerwij)
         self.save.clicked.connect(self.zapisz)
         self.lista.currentRowChanged.connect(self.pokaz)
+        self.tabela.currentCellChanged.connect(lambda row, *_: self.pokaz_wycinek(row))
         self.zmiana_metody()
 
     def zmiana_metody(self):
@@ -160,7 +173,7 @@ class Window(QMainWindow):
             return self.blad("Wskaż istniejący folder z kadrami.")
         images = find_images(folder)
         if not images:
-            return self.blad(f"Brak plików *_R.JPG w {folder}.")
+            return self.blad(f"Brak plików *_R.JPG / *_T.JPG w {folder}.")
         yolo = METODY[self.metoda.currentIndex()][1] is not None
         for ok, p, nazwa in ((yolo, self.wagi.text(), "modelu"), (self.panele_cb.isChecked(), self.panele.text(), "detektora paneli")):
             if ok and not Path(p).is_file():
@@ -170,6 +183,8 @@ class Window(QMainWindow):
         self.tabela.setRowCount(0)
         self.preview.setText("Analiza…")
         self.pix = None
+        self.crop.setPixmap(QPixmap())
+        self.crop.setText("Wycinek RGB")
         self.bar.setRange(0, len(images))
         self.bar.setValue(0)
         self.start.setEnabled(False)
@@ -177,7 +192,8 @@ class Window(QMainWindow):
         self.save.setEnabled(False)
         self.t0 = time.time()
         self.worker = Worker(images, model=self.wagi.text() if yolo else None, paleta=self.metoda.currentIndex() == 0,
-                             panele=self.panele.text() if self.panele_cb.isChecked() else None, prog=self.prog.value())
+                             panele=self.panele.text() if self.panele_cb.isChecked() else None, prog=self.prog.value(),
+                             rgb=self.rgb_cb.isChecked())
         self.thread = QThread()
         self.worker.moveToThread(self.thread)
         self.thread.started.connect(self.worker.run)
@@ -204,7 +220,7 @@ class Window(QMainWindow):
 
     def status(self, extra=""):
         spots = sum(len(r["spots"]) for r in self.results)
-        self.statusBar().showMessage(f"kadrów: {self.n_done} · z wykryciami: {len(self.results)} · hotspotów: {spots} · "
+        self.statusBar().showMessage(f"kadrów: {self.n_done} · z wykryciami: {len(self.results)} · defektów: {spots} · "
                                      f"czas: {time.time() - self.t0:.1f} s{extra}")
 
     def sprzatnij(self):
@@ -240,6 +256,27 @@ class Window(QMainWindow):
             for c, v in enumerate((n + 1, s["type"], s.get("panel") or "—", f"{s['temp_c']:.1f}", f"+{s['delta_c']:.1f}", str(s["bbox"]))):
                 self.tabela.setItem(n, c, QTableWidgetItem(str(v)))
         self.tabela.resizeColumnsToContents()
+        self.pokaz_wycinek(-1)
+
+    def pokaz_wycinek(self, row):
+        """Wycinek RGB defektu z zaznaczonego wiersza tabeli (self.results przechowuje pełne słowniki z rgb_crop)."""
+        i = self.lista.currentRow()
+        if not 0 <= i < len(self.results):
+            return
+        spots = self.results[i]["spots"]
+        if not 0 <= row < len(spots):
+            self.crop.setPixmap(QPixmap())
+            self.crop.setText("Wybierz defekt z tabeli")
+            return
+        img = fusion.draw_crop(spots[row])
+        if img is None:
+            self.crop.setPixmap(QPixmap())
+            self.crop.setText("brak zdjęcia RGB dla tego kadra")
+            return
+        img = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
+        h, w = img.shape[:2]
+        pix = QPixmap.fromImage(QImage(img.data, w, h, 3 * w, QImage.Format_RGB888).copy())
+        self.crop.setPixmap(pix.scaledToWidth(300, Qt.SmoothTransformation))
 
     def skaluj(self):
         if self.pix:
@@ -253,7 +290,8 @@ class Window(QMainWindow):
         f, _ = QFileDialog.getSaveFileName(self, "Zapisz raport", "raport.html", "HTML (*.html)")
         if not f:
             return
-        frames = [{"name": r["name"], "thumb": report.thumbnail(r["temp"], r["spots"], r["panels"]), "spots": r["spots"]} for r in self.results]
+        frames = [{"name": r["name"], "thumb": report.thumbnail(r["temp"], r["spots"], r["panels"]), "spots": r["spots"],
+                   "registration": r.get("registration")} for r in self.results]
         try:
             report.write(Path(f), frames, self.n_done, self.method)
         except OSError as e:

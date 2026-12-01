@@ -6,7 +6,9 @@ Pomija kadry „buffer” i „crop” (wycinki z ModuleOpenCircuit) — klasa 3
 Obrazy to dowiązania do podglądów *_T.JPG, etykiety są kopiowane. Nazwa: <flight_id>__<plik>, bo w BIM2 nazwy się powtarzają.
 --obrot90: do train i val dochodzą kopie obrócone o 90° w prawo. W TN19 rzędy modułów biegną inaczej niż na pozostałych
 farmach i bez tego model uczy się orientacji modułu (test na obróconych kadrach: mAP50 0,10 → 0,35).
-Użycie: .venv/bin/python scripts/prepare_vietnam_yolo.py data/vietnam_pv data/vietnam_yolo [--obrot90]
+--panele: zamiast podglądu z kamery obraz przerysowany z temperatur (paleta inferno w zakresie temperatur paneli,
+jak eval_vietnam.panel_palette) — w TT ziemia jest cieplejsza od paneli i na podglądzie panele są ciemne.
+Użycie: PYTHONPATH=src .venv/bin/python scripts/prepare_vietnam_yolo.py data/vietnam_pv data/vietnam_yolo [--obrot90] [--panele]
 """
 
 import csv
@@ -35,6 +37,18 @@ def main(src, out, *flags):
     src, out = Path(src).resolve(), Path(out).resolve()
     imgs = {(p.parent.name, p.name): p for p in src.glob("farm_*/raw_images/*/*/*_T.JPG")}
     done, missing = {}, []
+    render = None
+    if "--panele" in flags:
+        from ultralytics import YOLO
+        from pvdet import panels
+        from pvdet.io.radiometric import read_temperature
+        sys.path.insert(0, str(Path(__file__).parent))
+        from eval_vietnam import panel_palette
+        pmodel = YOLO(str(Path(__file__).parent.parent / "runs/panele_y11n/weights/best.pt"))
+
+        def render(path):
+            temp = read_temperature(path)
+            return panel_palette(temp, panels.detect(pmodel, temp))
     for r in csv.DictReader(open(src / "metadata/splits/frame_label_split_xdomain_tn19_to_others.csv")):
         if r["split"] not in ("train", "val", "test"):
             continue
@@ -48,10 +62,13 @@ def main(src, out, *flags):
             (out / kind / r["split"]).mkdir(parents=True, exist_ok=True)
         link = out / "images" / r["split"] / (name + ".jpg")
         link.unlink(missing_ok=True)
-        link.symlink_to(img)
+        if render:
+            cv2.imwrite(str(link), render(img))
+        else:
+            link.symlink_to(img)
         shutil.copy(lbl, out / "labels" / r["split"] / (name + ".txt"))
         if "--obrot90" in flags and r["split"] in ("train", "val"):
-            cv2.imwrite(str(out / "images" / r["split"] / (name + "_r90.jpg")), cv2.rotate(cv2.imread(str(img)), cv2.ROTATE_90_CLOCKWISE))
+            cv2.imwrite(str(out / "images" / r["split"] / (name + "_r90.jpg")), cv2.rotate(cv2.imread(str(link)), cv2.ROTATE_90_CLOCKWISE))
             (out / "labels" / r["split"] / (name + "_r90.txt")).write_text(rot90(lbl.read_text()))
         done[r["split"]] = done.get(r["split"], 0) + 1
     (out / "data.yaml").write_text(
