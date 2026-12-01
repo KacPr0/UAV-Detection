@@ -105,8 +105,8 @@ class Window(QMainWindow):
         self.preview = QLabel("Wybierz kadr z listy")
         self.preview.setAlignment(Qt.AlignCenter)
         self.preview.setMinimumSize(200, 150)
-        self.tabela = QTableWidget(0, 6)
-        self.tabela.setHorizontalHeaderLabels(["#", "typ", "panel", "maks. °C", "nad tłem °C", "bbox (x1, y1, x2, y2)"])
+        self.tabela = QTableWidget(0, 7)
+        self.tabela.setHorizontalHeaderLabels(["#", "typ", "pewność", "panel", "maks. °C", "nad tłem °C", "bbox (x1, y1, x2, y2)"])
         self.tabela.setEditTriggers(QTableWidget.NoEditTriggers)
         self.crop = QLabel("Wycinek RGB")
         self.crop.setAlignment(Qt.AlignCenter)
@@ -145,7 +145,7 @@ class Window(QMainWindow):
             self.prog_label.setText("Próg pewności:")
             self.prog.setRange(0.01, 1.0)
             self.prog.setSingleStep(0.05)
-            self.prog.setValue(0.25)
+            self.prog.setValue(0.5 if "OBB" in self.metoda.currentText() else 0.25)  # OBB: przy 0,25 wiele fałszywych alarmów
             self.prog.setSuffix("")
         else:
             self.prog_label.setText("Nadwyżka nad tłem:")
@@ -253,7 +253,7 @@ class Window(QMainWindow):
         self.skaluj()
         self.tabela.setRowCount(len(r["spots"]))
         for n, s in enumerate(r["spots"]):
-            for c, v in enumerate((n + 1, s["type"], s.get("panel") or "—", f"{s['temp_c']:.1f}", f"+{s['delta_c']:.1f}", str(s["bbox"]))):
+            for c, v in enumerate((n + 1, s["type"], f"{s['score']:.2f}" if "score" in s else "—", s.get("panel") or "—", f"{s['temp_c']:.1f}", f"+{s['delta_c']:.1f}", str(s["bbox"]))):
                 self.tabela.setItem(n, c, QTableWidgetItem(str(v)))
         self.tabela.resizeColumnsToContents()
         self.pokaz_wycinek(-1)

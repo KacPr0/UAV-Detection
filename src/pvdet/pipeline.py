@@ -20,9 +20,9 @@ class Analyzer:
         if model:
             from ultralytics import YOLO  # ciężki import tylko gdy potrzebny
 
-            self.prog = prog or 0.25
             self.net = YOLO(model)
             self.obb = getattr(self.net, "task", None) == "obb"
+            self.prog = prog or (0.5 if self.obb else 0.25)  # OBB: przy 0,25 wiele fałszywych alarmów
             self.method = f"model {Path(model).name}{' (OBB)' if self.obb else ''}, conf {self.prog}"
         else:
             self.prog = prog or 4.0

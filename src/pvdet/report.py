@@ -29,7 +29,7 @@ def render(temp: np.ndarray, spots: list[dict], panels=()) -> np.ndarray:
             cv2.polylines(img, [np.asarray(s["poly"]).round().astype(np.int32)], True, color, 1)
         else:
             cv2.rectangle(img, (x1 - 3, y1 - 3), (x2 + 3, y2 + 3), color, 1)
-        cv2.putText(img, str(n), (x1, max(y1 - 6, 10)), cv2.FONT_HERSHEY_SIMPLEX, 0.4, color, 1)
+        cv2.putText(img, f"{n} {s['score']:.2f}" if "score" in s else str(n), (x1, max(y1 - 6, 10)), cv2.FONT_HERSHEY_SIMPLEX, 0.4, color, 1)
     return img
 
 
@@ -65,12 +65,12 @@ def write(path, frames: list[dict], n_analyzed: int, method: str) -> None:
     for f in frames:
         with_rgb = any(s.get("rgb_crop") is not None for s in f["spots"])
         rows = "".join(
-            f"<tr><td>{n}</td><td>{html.escape(s['type'])}</td><td>{s.get('panel') or '—'}</td><td>{s['temp_c']:.1f}</td><td>+{s['delta_c']:.1f}</td>"
+            f"<tr><td>{n}</td><td>{html.escape(s['type'])}</td><td>{format(s['score'], '.2f') if 'score' in s else '—'}</td><td>{s.get('panel') or '—'}</td><td>{s['temp_c']:.1f}</td><td>+{s['delta_c']:.1f}</td>"
             f"<td>{s['bbox']}</td>{_crop_cell(s) if with_rgb else ''}</tr>" for n, s in enumerate(f["spots"], 1))
         sections.append(
             f"<section><h2>{html.escape(f['name'])}</h2>{_registration_line(f.get('registration'))}"
             f"<img src='data:image/jpeg;base64,{f['thumb']}'>"
-            f"<table><tr><th>#</th><th>typ</th><th>panel</th><th>maks. °C</th><th>nad tłem °C</th><th>bbox (x1, y1, x2, y2)</th>"
+            f"<table><tr><th>#</th><th>typ</th><th>pewność</th><th>panel</th><th>maks. °C</th><th>nad tłem °C</th><th>bbox (x1, y1, x2, y2)</th>"
             f"{'<th>RGB</th>' if with_rgb else ''}</tr>{rows}</table></section>")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(f"""<!doctype html><meta charset="utf-8"><title>Raport defektów PV</title>
